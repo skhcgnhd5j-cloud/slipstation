@@ -257,7 +257,7 @@ label input:focus,label textarea:focus,label select:focus{outline:2px solid var(
 
 <script>
 'use strict';
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 const STORE_KEY = 'slipstation.v1';
 const CLOUD_KEY = 'slipstation.cloud';
 const SAVER_KEY = 'slipstation.saver';
@@ -475,6 +475,7 @@ function openCard(uid){
       <div class="uid" style="margin-top:12px">Tagg-ID: ${esc(uid)}</div>
     </div>
     <div class="sheet-f">
+      <button class="btn" data-mat>Det är en materialartagg</button>
       <button class="btn" data-edit>Ändra</button>
       ${q?'<button class="btn" data-unq>Ta bort ur kön</button>':'<button class="btn" data-q>Lägg i kön</button>'}
       <button class="btn ok big" data-done>Markera som slipad</button>
@@ -482,6 +483,11 @@ function openCard(uid){
   const sh=$('#sheet');
   sh.querySelector('[data-close]').onclick=closeModal;
   sh.querySelector('[data-edit]').onclick=()=>openForm(uid);
+  sh.querySelector('[data-mat]').onclick=()=>{
+    if(!confirm(`Göra om taggen till en materialartagg? ${s.name||'Skridskan'} tas bort från skridsko-listan och kön.`)) return;
+    delete db.skates[uid]; db.queue=db.queue.filter(x=>x.uid!==uid); save();
+    closeModal(); openOpForm(uid);
+  };
   sh.querySelector('[data-done]').onclick=()=>markSharpened(uid);
   const qb=sh.querySelector('[data-q]'); if(qb) qb.onclick=()=>{ addToQueue(uid); closeModal(); render(); toast('Lagd i kön'); };
   const ub=sh.querySelector('[data-unq]'); if(ub) ub.onclick=()=>{ removeFromQueue(uid); closeModal(); render(); toast('Borttagen ur kön'); };
