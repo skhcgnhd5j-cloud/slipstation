@@ -184,6 +184,21 @@ label input:focus,label textarea:focus,label select:focus{outline:2px solid var(
 .toast.show{transform:translateX(-50%) translateY(0)}
 .toast.err{background:var(--bad)}
 
+/* Materialare-rad och välkomstskärm */
+.opbar{display:flex;align-items:center;gap:16px;padding:14px 20px;font-size:19px;font-weight:600;flex-wrap:wrap}
+.opbar.on{background:var(--ok);color:#fff}
+.opbar.off{background:var(--warn-soft);color:#7A4A00}
+.opbar.hide{display:none}
+.opbar b{font-family:var(--cond);font-size:24px}
+.opbar .sp{flex:1}
+.opbar button{background:rgba(255,255,255,.22);color:inherit;padding:10px 18px;font-weight:700}
+.hello{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--ok);color:#fff;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s;padding:20px}
+.hello.show{opacity:1;pointer-events:auto}
+.hello.out{background:var(--navy)}
+.hello b{font-family:var(--cond);font-size:clamp(52px,8vw,110px);line-height:1}
+.hello span{font-size:26px;opacity:.92;max-width:900px}
+.hello .sv-nfc{background:rgba(255,255,255,.16);color:#fff}
+
 /* Skärmsläckare */
 .saver{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:var(--navy);color:#fff;opacity:0;pointer-events:none;transition:opacity .6s;user-select:none;-webkit-user-select:none;cursor:pointer}
 .saver.show{opacity:1;pointer-events:auto}
@@ -232,15 +247,17 @@ label input:focus,label textarea:focus,label select:focus{outline:2px solid var(
   <button class="cloud" id="cloudBadge" title="Molnbackup"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.34 9.2 4 4 0 0 0 7 19z"/></svg><span id="cloudTxt"></span></button>
   <button class="nfc" id="nfcBtn"><span class="dot"></span><span id="nfcTxt">NFC</span></button>
 </header>
+<div class="opbar hide" id="opBar"></div>
 <main id="main"><div class="wrap" id="view"></div></main>
 <div class="modal hidden" id="modal"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast"></div>
+<div class="hello" id="hello"></div>
 <div class="night" id="night" aria-hidden="true"></div>
 <div class="saver" id="saver" aria-hidden="true"><div class="sv-in" id="svIn"></div><div class="sv-foot" id="svFoot"></div></div>
 
 <script>
 'use strict';
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.5.1';
 const STORE_KEY = 'slipstation.v1';
 const CLOUD_KEY = 'slipstation.cloud';
 const SAVER_KEY = 'slipstation.saver';
@@ -323,7 +340,27 @@ function updateOpUi(){
   const o=activeOp(), b=$('#opBadge');
   b.classList.toggle('on', !!o);
   $('#opTxt').textContent = o ? `${o.name}${o.team?' · '+o.team:''}` : 'Blippa materialartagg';
+  const bar=$('#opBar');
+  if(o){
+    bar.className='opbar on';
+    bar.innerHTML=`<span>✓ Inloggad: <b>${esc(o.name)}</b>${o.team?' · '+esc(o.team):''}</span><span class="sp"></span><span>Blippa skridskorna för att lägga dem i kön</span><button id="opBarOut">Logga ut</button>`;
+    $('#opBarOut').onclick=()=>{ const n=o.name; endShift(); closeModal(); render(); hello(n,false); };
+  } else if(db.settings.requireOp!==false){
+    bar.className='opbar off';
+    bar.innerHTML='<span>Ingen materialare inloggad – <b>blippa din materialartagg</b> för att börja slipa</span>';
+  } else { bar.className='opbar hide'; bar.innerHTML=''; }
 }
+// Stor bekräftelse när en materialare blippar in eller ut.
+let helloT;
+function hello(name, inn){
+  const h=$('#hello');
+  h.innerHTML = inn
+    ? `<div class="sv-nfc">${NFC_ICON}</div><b>Hej ${esc(name)}!</b><span>Du är inloggad. Blippa nu skridskorna du ska slipa.</span>`
+    : `<b>${esc(name)} utloggad</b><span>Tack! Blippa din tagg nästa gång du ska slipa.</span>`;
+  h.className='hello show'+(inn?'':' out');
+  clearTimeout(helloT); helloT=setTimeout(()=>{ h.className='hello'; }, inn?2500:1800);
+}
+document.getElementById('hello').addEventListener('click', ()=>{ clearTimeout(helloT); $('#hello').className='hello'; });
 $('#opBadge').onclick=()=>{
   const o=activeOp();
   if(!o){ toast('Håll din materialartagg mot plattan för att börja slipa'); return; }
@@ -334,7 +371,7 @@ $('#opBadge').onclick=()=>{
     <div class="sheet-f"><button class="btn" data-close>Stäng</button><button class="btn primary big" data-out>Logga ut</button></div>`);
   const sh=$('#sheet');
   sh.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeModal);
-  sh.querySelector('[data-out]').onclick=()=>{ endShift(); closeModal(); render(); toast(`${o.name} utloggad`); };
+  sh.querySelector('[data-out]').onclick=()=>{ endShift(); closeModal(); render(); hello(o.name,false); };
 };
 setInterval(updateOpUi, 60*1000);
 
@@ -347,7 +384,7 @@ function renderQueue(){
   const summary = Object.keys(counts).sort((a,b)=>parseFloat(a)-parseFloat(b)).map(h=>`${counts[h]} × ${h==='?'?'okänd':h+' mm'}`).join(' · ');
   let body='';
   if(!items.length){
-    body = `<div class="empty">${NFC_ICON}<b>Kön är tom</b>Börja med att blippa din egen materialartagg.<br>Blippa sedan skridskorna mot plattans framsida för att lägga dem i kön.</div>`;
+    body = `<div class="empty">${NFC_ICON}<b>Kön är tom</b>${activeOp()?'Blippa skridskorna mot plattans framsida för att lägga dem i kön.':'Börja med att blippa din egen materialartagg.<br>Blippa sedan skridskorna mot plattans framsida för att lägga dem i kön.'}</div>`;
   } else if(queueSort==='hollow'){
     const byH={}; items.forEach(x=>{ const h=x.s.hollow||'?'; (byH[h]=byH[h]||[]).push(x); });
     Object.keys(byH).sort((a,b)=>parseFloat(a)-parseFloat(b)).forEach(h=>{
@@ -607,14 +644,14 @@ function opBlip(uid){
   const o=db.operators[uid], a=activeOp(), pend=pendingSharpen;
   if(a && a.uid===uid && !pend){
     endShift(); closeModal(); render();
-    toast(`${o.name} utloggad`); vibrate([40,60,40]);
+    hello(o.name,false); vibrate([40,60,40]);
     return;
   }
   if(!a || a.uid!==uid) startShift(uid); else touchOp();
   vibrate(60);
   if(pend){ pendingSharpen=null; doSharpen(pend); return; }
   closeModal(); render();
-  toast(`${o.name}${o.team?' ('+o.team+')':''} slipar nu`);
+  hello(o.name,true);
 }
 function vibrate(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
 
@@ -791,7 +828,7 @@ function renderSettings(){
         <div class="row"><button class="btn" id="demo">Ladda demodata</button><button class="btn danger" id="wipe">Rensa allt</button></div></div>
     </div>
     <div class="sub" style="margin-top:20px">${Object.keys(db.skates).length} skridskor · ${ops.length} materialare · ${db.queue.length} i kön · ${db.sharpenings.length} slipningar</div>`;
-  $('#reqOp').onchange=e=>{ db.settings.requireOp=e.target.checked; save(); toast(e.target.checked?'Materialartagg krävs':'Materialartagg krävs inte'); };
+  $('#reqOp').onchange=e=>{ db.settings.requireOp=e.target.checked; save(); updateOpUi(); toast(e.target.checked?'Materialartagg krävs':'Materialartagg krävs inte'); };
   document.querySelectorAll('.oprow[data-op]').forEach(r=>r.onclick=()=>openOpForm(r.dataset.op));
   $('#opNew').onclick=()=>openOpForm('MAT-'+Date.now().toString(36).toUpperCase());
   const oo=$('#opOut'); if(oo) oo.onclick=()=>{ const n=act.name; endShift(); render(); toast(`${n} utloggad`); };
