@@ -216,6 +216,8 @@ label input:focus,label textarea:focus,label select:focus{outline:2px solid var(
 .night.show{display:block}
 .ntimes{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:6px 0 4px}
 .ntimes label input{font-size:17px;padding:10px 12px}
+.sv-op{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:92vw;white-space:nowrap;background:#F5C04A;color:#0B2540;border-radius:999px;padding:9px 22px;font-size:18px;font-weight:600;text-align:center;display:none}
+.sv-op.on{display:block}
 .sv-foot{position:absolute;left:0;right:0;bottom:24px;text-align:center;font-size:18px;color:#7C8B99}
 
 @media (max-width:900px){
@@ -253,11 +255,11 @@ label input:focus,label textarea:focus,label select:focus{outline:2px solid var(
 <div class="toast" id="toast"></div>
 <div class="hello" id="hello"></div>
 <div class="night" id="night" aria-hidden="true"></div>
-<div class="saver" id="saver" aria-hidden="true"><div class="sv-in" id="svIn"></div><div class="sv-foot" id="svFoot"></div></div>
+<div class="saver" id="saver" aria-hidden="true"><div class="sv-in" id="svIn"></div><div class="sv-op" id="svOp"></div><div class="sv-foot" id="svFoot"></div></div>
 
 <script>
 'use strict';
-const APP_VERSION = '0.5.2';
+const APP_VERSION = '0.5.5';
 const STORE_KEY = 'slipstation.v1';
 const CLOUD_KEY = 'slipstation.cloud';
 const SAVER_KEY = 'slipstation.saver';
@@ -265,7 +267,7 @@ const TAG_MIME = 'application/x-nsk';
 const HOLLOWS = ['6','8','10','11','12','13','14','15','16','17','19','22','25'];
 const PROFILES = ['Fabrik','Standard','Quad','Elite','XS','Zuperior','Målvakt'];
 const BASE_GROUPS = ['Domare','Tränare','Allmänhet'];
-const OP_TIMEOUT = 3*60*60*1000;   // materialaren loggas ut efter så här lång tid utan aktivitet
+const OP_TIMEOUT = 60*60*1000;   // materialaren loggas ut efter 60 min utan aktivitet
 
 /* ---------- Data ---------- */
 function emptyDb(){ return {skates:{}, queue:[], sharpenings:[], operators:{}, shifts:[], active:null, settings:{station:'Sliprummet', requireOp:true}}; }
@@ -367,7 +369,7 @@ $('#opBadge').onclick=()=>{
   const cnt=db.sharpenings.filter(h=>h.by===o.uid && h.ts>=db.active.since).length;
   showModal(`
     <div class="sheet-h"><div><h2>${esc(o.name)}</h2><div class="sub">${esc(o.team||'Inget lag')} · slipar sedan ${fmtTime(db.active.since)} · ${cnt} par slipade</div></div><button class="x" data-close aria-label="Stäng">×</button></div>
-    <div class="sheet-b"><div class="sub" style="margin:0">Blippa din tagg igen eller tryck på Logga ut när du är klar. Du loggas ut automatiskt efter ${OP_TIMEOUT/36e5} timmar utan aktivitet.</div></div>
+    <div class="sheet-b"><div class="sub" style="margin:0">Blippa din tagg igen eller tryck på Logga ut när du är klar. Du loggas ut automatiskt efter ${OP_TIMEOUT/6e4} minuter utan aktivitet.</div></div>
     <div class="sheet-f"><button class="btn" data-close>Stäng</button><button class="btn primary big" data-out>Logga ut</button></div>`);
   const sh=$('#sheet');
   sh.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeModal);
@@ -438,6 +440,17 @@ function doSharpen(uid){
   db.queue = db.queue.filter(q=>q.uid!==uid);
   save(); closeModal(); render();
   toast(`${s.name||'Skridskan'} markerad som slipad${o?' av '+o.name:''}`);
+  if(o && !db.queue.some(q=>db.skates[q.uid])) remindLogout(o);
+}
+// Påminnelse när kön är tom: är du klar? Logga ut.
+function remindLogout(o){
+  showModal(`
+    <div class="sheet-h"><div><h2>Kön är tom ✓</h2><div class="sub">Bra jobbat, ${esc(o.name)}!</div></div><button class="x" data-close aria-label="Stäng">×</button></div>
+    <div class="sheet-b"><div style="font-size:20px;line-height:1.45">Är du klar? <b>Glöm inte att logga ut</b> – blippa din materialartagg eller tryck på Logga ut.</div></div>
+    <div class="sheet-f"><button class="btn" data-close>Jag slipar mer</button><button class="btn primary big" data-out>Logga ut</button></div>`);
+  const sh=$('#sheet');
+  sh.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeModal);
+  sh.querySelector('[data-out]').onclick=()=>{ endShift(); closeModal(); render(); hello(o.name,false); };
 }
 function askOperator(uid){
   const s=db.skates[uid];
@@ -1051,6 +1064,9 @@ function saverRender(){
 function saverFoot(){
   const n=db.queue.filter(q=>db.skates[q.uid]).length;
   $('#svFoot').textContent = fmtTime(Date.now()) + (n?` · ${n} par i slipkön`:'');
+  const o=activeOp(), so=$('#svOp');
+  so.classList.toggle('on', !!o);
+  so.innerHTML = o ? `🔑 <b>${esc(o.name)}</b> är inloggad – blippa taggen när du är klar` : '';
 }
 // Flyttar innehållet lite varje minut så att skärmen inte bränns in.
 function saverMove(){
@@ -1071,7 +1087,7 @@ function hideSaver(){
   const el=$('#saver'); el.classList.remove('show'); el.setAttribute('aria-hidden','true');
 }
 function wakeSaver(){ lastActivity=Date.now(); hideSaver(); hideNight(); }
-['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev, ()=>{ lastActivity=Date.now(); }, true));
+['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev, ()=>{ lastActivity=Date.now(); if(activeOp()) touchOp(); }, true));
 $('#saver').addEventListener('click', e=>{
   e.preventDefault(); e.stopPropagation();
   wakeSaver();
